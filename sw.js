@@ -2,10 +2,11 @@
    GitHub Pages envia "no-store": el navegador no guarda las imagenes.
    Este service worker las guarda y las sirve al instante en cada visita.
    Sube CACHE_VERSION cuando cambies imagenes, scripts o JSON. */
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = 'pobrecraft-' + CACHE_VERSION;
 const SCOPE = self.registration.scope;
 const ASSETS = [
+  "index.html",
   "tarjetas-datos.js",
   "enlaces.js",
   "link.json",
@@ -143,6 +144,12 @@ function assetUrl(path) {
   return new URL(path, SCOPE).href;
 }
 
+let cachePromise = null;
+function getCache() {
+  if (!cachePromise) cachePromise = caches.open(CACHE_NAME);
+  return cachePromise;
+}
+
 self.addEventListener('install', function (event) {
   event.waitUntil((async function () {
     const cache = await caches.open(CACHE_NAME);
@@ -182,16 +189,31 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
+    // HTML desde cache al instante; se actualiza en segundo plano.
+    const cacheP = getCache();
+    const freshP = fetch(req).then(function (res) {
+      if (res && res.ok) {
+        const copiaReq = res.clone();
+        const copiaIndex = res.clone();
+        cacheP.then(function (cache) {
+          cache.put(req, copiaReq).catch(function () {});
+          cache.put(assetUrl('index.html'), copiaIndex).catch(function () {});
+        }).catch(function () {});
+      }
+      return res;
+    });
+    event.waitUntil(freshP.then(function () {}, function () {}));
     event.respondWith((async function () {
+      const cache = await cacheP;
+      let cached = null;
       try {
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(req, fresh.clone());
-        }
-        return fresh;
+        cached = (await cache.match(req, { ignoreSearch: true })) || (await cache.match(assetUrl('index.html')));
+      } catch (err) {}
+      if (cached) return cached;
+      try {
+        return await freshP;
       } catch (err) {
-        return (await caches.match(req)) || (await caches.match(assetUrl('index.html'))) || Response.error();
+        return (await caches.match(assetUrl('index.html'))) || Response.error();
       }
     })());
     return;
@@ -202,7 +224,7 @@ self.addEventListener('fetch', function (event) {
   if (!isAsset) return;
 
   event.respondWith((async function () {
-    const cache = await caches.open(CACHE_NAME);
+    const cache = await getCache();
     const hit = await cache.match(req, { ignoreSearch: true });
     if (hit) return hit;
     try {

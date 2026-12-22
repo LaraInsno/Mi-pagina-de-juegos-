@@ -2,7 +2,7 @@
    GitHub Pages envia "no-store": el navegador no guarda las imagenes.
    Este service worker las guarda y las sirve al instante en cada visita.
    Sube CACHE_VERSION cuando cambies imagenes, scripts o JSON. */
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const CACHE_NAME = 'pobrecraft-' + CACHE_VERSION;
 const SCOPE = self.registration.scope;
 const ASSETS = [
